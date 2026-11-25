@@ -1,0 +1,6 @@
+# Geometry and material definitions for independent survey rows.
+volume 7,2,1 4 2 940
+anchor 1 -
+material 1 quartz
+material 2 mica
+end

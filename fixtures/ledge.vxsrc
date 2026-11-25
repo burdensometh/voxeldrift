@@ -1,0 +1,20 @@
+# A source whose coarsest declared level has no tile bodies.
+volume 7,2,2 4 2 205
+anchor 1 -
+material 1 basalt
+material 2 garnet
+end
+tile 0@0,0,0 1 auto
+fill 0,0,0:2,2,2 basalt
+fill 2,0,0:4,2,2 empty
+set 2,0,0 garnet
+end
+tile 0@1,0,0 1 auto
+fill 4,0,0:6,2,2 basalt
+set 4,0,0 basalt
+set 5,1,1 unknown
+fill 6,0,0:7,2,2 garnet
+end
+tile 1@0,0,0 1 auto
+set 1,0,0 basalt
+end

@@ -1,0 +1,12 @@
+# An independent same-batch scan with contradictory evidence.
+volume 13,7,5 4 3 301
+anchor 10 -
+material 1 shale
+material 2 quartz
+end
+tile 0@0,0,0 10 dense
+set 0,0,0 quartz
+set 1,0,0 empty
+set 3,0,0 shale
+set 3,3,3 quartz
+end

@@ -1,0 +1,21 @@
+# An older v1 field sample with two kinds of observed state and odd extents.
+volume 5,4,3 4 2 87
+anchor 15 -
+material 1 andesite
+material 2 tuff
+end
+anchor 16 15
+material 2 ash
+end
+tile 0@0,0,0 15 dense
+set 0,0,0 andesite
+set 1,0,0 empty
+set 3,3,2 tuff
+end
+tile 0@1,0,0 16 runs
+set 4,3,2 ash
+end
+tile 1@0,0,0 16 runs
+set 0,1,1 empty
+set 2,1,1 ash
+end

@@ -1,0 +1,25 @@
+# Local camera frame offset by one unit compared with basin.
+volume 13,7,5 4 3 302
+anchor 20 -
+material 1 argillite
+material 2 quartz
+material 3 calcite
+end
+tile 0@0,0,0 20 dense
+fill 1,0,0:3,2,2 argillite
+fill 3,0,0:4,2,2 empty
+set 1,1,1 quartz
+end
+tile 0@1,0,0 20 dense
+fill 4,0,0:5,2,2 empty
+fill 5,0,0:7,2,2 calcite
+fill 7,0,0:8,2,2 empty
+end
+tile 0@2,0,0 20 runs
+fill 8,0,0:9,2,2 empty
+end
+tile 1@0,0,0 20 runs
+set 0,0,0 argillite
+set 1,0,0 empty
+set 2,0,0 quartz
+end

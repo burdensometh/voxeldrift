@@ -1,0 +1,38 @@
+# Independent scans of a narrow mineral sample, with a seam and odd edges.
+volume 13,7,5 4 3 301
+anchor 10 -
+material 1 shale
+material 2 quartz
+end
+anchor 11 10
+material 2 calcite
+end
+anchor 12 10
+material 1 dolomite
+end
+tile 0@0,0,0 10 dense
+fill 0,0,0:2,2,2 shale
+fill 2,0,0:4,2,2 empty
+set 3,3,3 quartz
+end
+tile 0@1,0,0 11 runs
+fill 4,0,0:6,2,2 calcite
+fill 6,0,0:8,2,2 empty
+set 7,3,3 shale
+end
+tile 0@3,0,0 11 runs
+fill 12,0,0:13,2,2 calcite
+fill 12,2,0:13,4,2 empty
+end
+tile 0@3,1,1 12 dense
+fill 12,4,4:13,7,5 dolomite
+end
+tile 1@0,0,0 10 dense
+set 0,0,0 quartz
+set 1,0,0 empty
+set 2,0,0 quartz
+end
+tile 2@0,0,0 11 runs
+set 0,0,0 shale
+set 1,0,0 calcite
+end
