@@ -281,6 +281,15 @@ impl Grid {
             .ok_or_else(|| Error::contract("tile has no world support"))
     }
 
+    /// World footprint of one sample at `level`, clipped to the archive extent.
+    /// Boundary samples therefore report only the part that exists in the artifact.
+    pub fn sample_world(self, level: u8, sample: Point) -> Result<Box3> {
+        let next = sample.checked_add(Point([1; 3]))?;
+        let region = Box3::new(sample, next)?.scaled(self.scale(level)?)?;
+        region.intersection(self.world_box()?)
+            .ok_or_else(|| Error::contract("sample has no in-volume support"))
+    }
+
     pub fn cell_count(self) -> u32 {
         u32::from(self.edge).pow(3)
     }

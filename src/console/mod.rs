@@ -20,18 +20,18 @@ const USAGE: &str = "VoxelDrift v1
   tile ARCHIVE LEVEL@X,Y,Z [--slot N]
   sample ARCHIVE LEVEL X,Y,Z
   points ARCHIVE ADDRESSES [--tolerant] [--budget BYTES]
-  window ARCHIVE LEVEL BOX [--cells] [--tolerant] [--budget BYTES]
-  compare LEFT RIGHT LEVEL BOX [--examples N] [--tolerant]
+  window ARCHIVE LEVEL BOX [--cells] [--tolerant] [--backfill LEVEL] [--budget BYTES]
+  compare LEFT RIGHT LEVEL BOX [--examples N] [--tolerant] [--backfill LEVEL]
   plan ARCHIVE BOX BYTES [--prefer finest|cheapest|covered]
   parent ARCHIVE LEVEL X,Y,Z
-  crop ARCHIVE LEVEL BOX OUTPUT [--edge N] [--serial N]
+  crop ARCHIVE LEVEL BOX OUTPUT [--edge N] [--serial N] [--backfill LEVEL]
   transcode ARCHIVE OUTPUT [--codec runs|dense|auto] [--levels N,N]
   retile ARCHIVE EDGE OUTPUT [--level N] [--codec runs|dense|auto]
   audit ARCHIVE [--level N] [--world BOX] [--index-only] [--budget BYTES]
   prefix SOURCE PARTIAL
-  section ARCHIVE AXIS DEPTH LEVEL BOX [--runs] [--tolerant] [--budget BYTES]
-  surfaces ARCHIVE LEVEL BOX [--exterior] [--tolerant] [--budget BYTES]
-  trace ARCHIVE LEVEL AXIS ORIGIN END [--tolerant] [--budget BYTES]
+  section ARCHIVE AXIS DEPTH LEVEL BOX [--runs] [--tolerant] [--backfill LEVEL] [--budget BYTES]
+  surfaces ARCHIVE LEVEL BOX [--exterior] [--tolerant] [--backfill LEVEL] [--budget BYTES]
+  trace ARCHIVE LEVEL AXIS ORIGIN END [--tolerant] [--backfill LEVEL] [--budget BYTES]
   delta ORIGINAL REPLACEMENT [--verify] [--tiles] [--world BOX]
   provenance ARCHIVE LEVEL BOX
   lineage ARCHIVE ANCHOR [--level N]
@@ -63,16 +63,16 @@ pub fn run(values: impl IntoIterator<Item = String>, out: &mut impl Write) -> Re
         "tile" => parse(values, 2, &[], &["slot"]),
         "sample" | "parent" => parse(values, 3, &[], &[]),
         "points" => parse(values, 2, &["tolerant"], &["budget"]),
-        "window" => parse(values, 3, &["cells", "tolerant"], &["budget"]),
-        "compare" => parse(values, 4, &["tolerant"], &["examples"]),
+        "window" => parse(values, 3, &["cells", "tolerant"], &["budget", "backfill"]),
+        "compare" => parse(values, 4, &["tolerant"], &["examples", "backfill"]),
         "plan" => parse(values, 3, &[], &["prefer"]),
-        "crop" => parse(values, 4, &[], &["edge", "serial"]),
+        "crop" => parse(values, 4, &[], &["edge", "serial", "backfill"]),
         "transcode" => parse(values, 2, &[], &["codec", "levels"]),
         "retile" => parse(values, 3, &[], &["codec", "level"]),
         "audit" => parse(values, 1, &["index-only"], &["level", "world", "budget"]),
-        "section" => parse(values, 5, &["runs", "tolerant"], &["budget"]),
-        "surfaces" => parse(values, 3, &["exterior", "tolerant"], &["budget"]),
-        "trace" => parse(values, 5, &["tolerant"], &["budget"]),
+        "section" => parse(values, 5, &["runs", "tolerant"], &["budget", "backfill"]),
+        "surfaces" => parse(values, 3, &["exterior", "tolerant"], &["budget", "backfill"]),
+        "trace" => parse(values, 5, &["tolerant"], &["budget", "backfill"]),
         "delta" => parse(values, 2, &["verify", "tiles"], &["world"]),
         "provenance" => parse(values, 3, &[], &[]),
         "lineage" => parse(values, 2, &[], &["level"]),

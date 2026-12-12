@@ -86,10 +86,7 @@ pub struct ParentReport {
 }
 
 pub fn sample_world(grid: Grid, point: Point, level: u8) -> Result<Box3> {
-    let next = point.checked_add(Point([1; 3]))?;
-    let region = Box3::new(point, next)?.scaled(grid.scale(level)?)?;
-    region.intersection(grid.world_box()?)
-        .ok_or_else(|| Error::contract("sample has no in-volume support"))
+    grid.sample_world(level, point)
 }
 
 fn measure(grid: Grid, window: &Window, region: Box3) -> Result<Support> {
@@ -118,6 +115,7 @@ pub fn parent_report<R: Read + Seek>(
         world: support_box,
         budget: None,
         policy: ReadPolicy::Strict,
+        backfill: None,
     })?;
     let support = measure(grid, &children, support_box)?;
     let class = support.class();

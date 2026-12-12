@@ -23,6 +23,7 @@ fn window_request(args: &Invocation, level: usize, world: usize) -> Result<Windo
         world: args.value(world, "world box")?,
         budget: args.parse_option("budget")?,
         policy: read_policy(args),
+        backfill: args.parse_option("backfill")?,
     })
 }
 
@@ -35,6 +36,7 @@ pub fn section(args: Invocation, out: &mut impl Write) -> Result<()> {
         world: args.value(4, "world box")?,
         policy: read_policy(&args),
         budget: args.parse_option("budget")?,
+        backfill: args.parse_option("backfill")?,
     };
     let report = inspect_section(&mut archive, request)?;
     writeln!(out,
@@ -86,6 +88,7 @@ pub fn trace(args: Invocation, out: &mut impl Write) -> Result<()> {
         world: archive.header.grid.world_box()?,
         budget: args.parse_option("budget")?,
         policy: read_policy(&args),
+        backfill: args.parse_option("backfill")?,
     };
     let result = inspect_trace(&mut archive, request, line)?;
     writeln!(out, "trace level={} axis={} world={} known={} unknown={} body_bytes={}",

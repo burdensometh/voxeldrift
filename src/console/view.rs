@@ -50,6 +50,7 @@ pub fn window(args: Invocation, out: &mut impl Write) -> Result<()> {
         world: args.value(2, "world box")?,
         budget: args.parse_option("budget")?,
         policy: policy(&args),
+        backfill: args.parse_option("backfill")?,
     };
     let result = read_window(&mut archive, request)?;
     let counts = result.coverage();
@@ -85,6 +86,7 @@ pub fn compare(args: Invocation, out: &mut impl Write) -> Result<()> {
         world: args.value(3, "world box")?,
         budget: None,
         policy: policy(&args),
+        backfill: args.parse_option("backfill")?,
     };
     let report = compare_windows(&mut left, &mut right, request, args.parse_option("examples")?.unwrap_or(8))?;
     writeln!(out,

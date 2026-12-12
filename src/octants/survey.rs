@@ -112,6 +112,7 @@ pub fn survey<R: Read + Seek>(
         world: examined,
         budget: shortened_budget,
         policy: request.policy,
+        backfill: None,
     })?;
     let mut report = HierarchyReport {
         parent_level: request.level,

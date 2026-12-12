@@ -71,6 +71,8 @@ pub struct SectionRequest {
     pub world: Box3,
     pub policy: ReadPolicy,
     pub budget: Option<u64>,
+    /// Finer level used to fill coarse gaps; see [`WindowRequest::backfill`].
+    pub backfill: Option<u8>,
 }
 
 impl SectionRequest {
@@ -198,6 +200,7 @@ pub fn section<R: Read + Seek>(archive: &mut Archive<R>, request: SectionRequest
         world: request.cut(grid)?,
         budget: request.budget,
         policy: request.policy,
+        backfill: request.backfill,
     })?;
     let [u_axis, v_axis] = request.axis.in_plane().map(Axis::index);
     let sample_depth = window.samples.lower.0[request.axis.index()];

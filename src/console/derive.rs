@@ -59,13 +59,15 @@ pub fn unpack(args: Invocation, output: &mut impl Write) -> Result<()> {
 
 pub fn crop(args: Invocation, output: &mut impl Write) -> Result<()> {
     let mut archive = args.archive(0)?;
-    let request = WindowRequest::strict(args.value(1, "level")?, args.value(2, "world box")?);
+    let mut request = WindowRequest::strict(args.value(1, "level")?, args.value(2, "world box")?);
+    request.backfill = args.parse_option("backfill")?;
     let edge = args.parse_option("edge")?.unwrap_or(archive.header.grid.edge);
     let serial = args.parse_option("serial")?.unwrap_or(archive.header.serial);
     let result = crop_package(&mut archive, request, edge, serial)?;
     let packed = pack_path(&result.package, args.operand(3))?;
+    let backfill = result.backfill_level.map(|level| level.to_string()).unwrap_or_else(|| "-".to_owned());
     writeln!(output,
-        "crop world={} source_level={} source_digest={:016x} empty={} solid={} unknown={}",
+        "crop world={} source_level={} backfill_level={backfill} source_digest={:016x} empty={} solid={} unknown={}",
         result.input_world, result.source_level, result.source_digest,
         result.coverage.empty, result.coverage.solid, result.coverage.unknown
     )?;

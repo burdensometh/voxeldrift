@@ -13,6 +13,8 @@ pub struct CropSummary {
     pub input_world: Box3,
     pub source_level: u8,
     pub source_digest: u64,
+    /// The level used to fill coarse gaps, or `None` when the crop is copied verbatim.
+    pub backfill_level: Option<u8>,
     pub coverage: Coverage,
 }
 
@@ -47,7 +49,14 @@ pub fn crop<R: Read + Seek>(
     for (_, tile) in tiles {
         package.insert(tile, None)?;
     }
-    Ok(CropSummary { package, input_world: window.world, source_level: request.level, source_digest, coverage })
+    Ok(CropSummary {
+        package,
+        input_world: window.world,
+        source_level: request.level,
+        source_digest,
+        backfill_level: request.backfill,
+        coverage,
+    })
 }
 
 pub fn transcode<R: Read + Seek>(

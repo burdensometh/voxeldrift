@@ -14,4 +14,7 @@ pub use retile::{retile, RetileReport, RetileRequest};
 pub use sampling::{trace, traces, Line, RunProfile, Trace, TraceSet};
 pub use section::{section, Area, Axis, SectionReport, SectionRequest, SectionRow, SectionRun};
 pub use surfaces::{surfaces, FaceCounts, SurfacePolicy, SurfaceReport};
-pub use window::{read_window, Coverage, ReadPolicy, TileFailure, Window, WindowRequest, MAX_WINDOW_CELLS};
+pub use window::{
+    read_window, BackfillReport, Coverage, ReadPolicy, TileFailure, Window, WindowRequest,
+    MAX_BACKFILL_CELLS, MAX_WINDOW_CELLS,
+};
