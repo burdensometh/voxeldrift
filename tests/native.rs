@@ -3,11 +3,11 @@ use voxeldrift::audit::{audit, check_prefix, delta, layout, material_trace, Chan
 use voxeldrift::octants::{choose, parent_report, survey, LevelPreference, ParentClass, Verdict};
 use voxeldrift::package::{ingest_rows, pack, parse_volume, write_volume, Archive, OnRepeat, Package};
 use voxeldrift::projection::{
-    compare, crop, read_points, read_window, retile, section, surfaces, trace, Axis, Line,
-    ObservationAddress, PointState, ReadPolicy, Relation, RetileRequest, SectionRequest,
+    compare, crop, read_points, read_window, retile, section, surfaces, trace, transcode, Axis,
+    Line, ObservationAddress, PointState, ReadPolicy, Relation, RetileRequest, SectionRequest,
     SurfacePolicy, WindowRequest,
 };
-use voxeldrift::tiles::{morton_decode, morton_encode, Cell, Point, TileKey};
+use voxeldrift::tiles::{morton_decode, morton_encode, Box3, Cell, Point, TileCodec, TileKey};
 
 const BASIN: &str = include_str!("../fixtures/basin.vxsrc");
 const LEDGE: &str = include_str!("../fixtures/ledge.vxsrc");
@@ -104,21 +104,130 @@ fn preserves_level_independence_and_clips_parent_support() {
 }
 
 #[test]
-fn reopens_a_crop_and_rebuilds_source_text() {
+fn crop_keeps_source_coordinates_and_reopens_independently() {
     let mut file = open(encoded(BASIN));
+    let source_extent = file.header.grid.extent;
+    let source_levels = file.header.grid.levels;
+    // Cut whose edges deliberately miss the coarse (edge 4) tile grid lines.
     let request = WindowRequest::strict(0, "2,0,0:6,2,1".parse().unwrap());
     let cut = crop(&mut file, request, 2, 105).unwrap();
     assert_eq!(cut.coverage.empty, 4);
     assert_eq!(cut.coverage.materials["calcite"], 4);
+    assert_eq!(cut.coverage.unknown, 0);
+
+    // The output archive keeps the source geometry instead of a compact grid.
+    assert_eq!(cut.package.grid.extent, source_extent);
+    assert_eq!(cut.package.grid.levels, source_levels);
+    assert_eq!(cut.package.grid.edge, 2);
+    assert_eq!(cut.package.catalog.len(), file.catalog.len());
+
+    // It reopens on its own and answers the original product coordinates.
+    let mut a = open(bytes(&cut.package));
+    assert_eq!(a.header.grid.extent, source_extent);
+    assert_eq!(a.locate(0, Point::new(2, 0, 0)).unwrap(), Cell::Empty);
+    assert_eq!(a.locate(0, Point::new(4, 0, 0)).unwrap(), Cell::Solid("calcite".into()));
+    assert_eq!(a.locate(0, Point::new(5, 1, 0)).unwrap(), Cell::Solid("calcite".into()));
+    // A confirmed empty cell stays empty at its original address.
+    assert_eq!(a.locate(0, Point::new(3, 1, 0)).unwrap(), Cell::Empty);
+    // A slot the cut never covered is an unmeasured position, not a fresh zero.
+    assert_eq!(a.locate(0, Point::new(0, 0, 0)).unwrap(), Cell::Unknown);
+    assert_eq!(a.locate(0, Point::new(6, 0, 0)).unwrap(), Cell::Unknown);
+
+    // The text round trip preserves the same keys and coordinates.
     let mut scan = Vec::new();
     write_volume(&cut.package, &mut scan).unwrap();
     let package = parse_volume(scan.as_slice()).unwrap();
-    let mut a = open(bytes(&cut.package));
     let mut b = open(bytes(&package));
-    let request = WindowRequest::strict(0, "0,0,0:4,2,1".parse().unwrap());
-    let report = compare(&mut a, &mut b, request, 8).unwrap();
+    let report = compare(
+        &mut a,
+        &mut b,
+        WindowRequest::strict(0, "2,0,0:6,2,1".parse().unwrap()),
+        8,
+    ).unwrap();
     assert_eq!(report.kinds[&Relation::Match], 8);
-    assert_eq!(a.locate(0, Point::new(2, 0, 0)).unwrap(), Cell::Solid("calcite".into()));
+}
+
+#[test]
+fn crop_matches_the_source_over_the_same_range_through_recuts_and_transcodes() {
+    let source_bytes = encoded(BASIN);
+    let mut source = open(source_bytes.clone());
+    // First cut crosses coarse (edge 4) tile boundaries on every axis.
+    let first_box: Box3 = "3,1,0:9,3,2".parse().unwrap();
+    let first = crop(&mut source, WindowRequest::strict(0, first_box), 2, 401).unwrap();
+    let mut cut = open(bytes(&first.package));
+
+    // Material totals only count volume actually covered inside the cut:
+    // every measured sample agrees one-for-one with a direct source window.
+    let direct = read_window(
+        &mut open(source_bytes.clone()),
+        WindowRequest::strict(0, first_box),
+    ).unwrap();
+    assert_eq!(first.coverage, direct.coverage());
+
+    // Recut a smaller, again misaligned range out of the first crop.
+    let second_box: Box3 = "5,1,0:8,3,2".parse().unwrap();
+    let second = crop(&mut cut, WindowRequest::strict(0, second_box), 4, 402).unwrap();
+    let mut recut = open(bytes(&second.package));
+    let mut fresh_source = open(source_bytes.clone());
+    let same_range = compare(
+        &mut fresh_source,
+        &mut recut,
+        WindowRequest::strict(0, second_box),
+        16,
+    ).unwrap();
+    // No occupancy or material changes; measured and unmeasured cells align.
+    assert!(same_range.differences.is_empty());
+    assert_eq!(same_range.kinds.get(&Relation::MaterialChange), None);
+    assert_eq!(same_range.kinds.get(&Relation::OccupancyChange), None);
+
+    // Switching codec must not move any observation either.
+    let recoded = transcode(&mut recut, Some(TileCodec::Dense), None).unwrap();
+    let mut recoded = open(bytes(&recoded));
+    let mut fresh_source = open(source_bytes);
+    let after_transcode = compare(
+        &mut fresh_source,
+        &mut recoded,
+        WindowRequest::strict(0, second_box),
+        16,
+    ).unwrap();
+    assert!(after_transcode.differences.is_empty());
+}
+
+#[test]
+fn crop_counts_only_the_volume_inside_a_cut_through_a_coarse_tile() {
+    let mut file = open(encoded(BASIN));
+    // Tile 0@1,0,0 (edge 4) spans samples 4..8 on x. Cut only its inner half,
+    // leaving the remainder of the same coarse tile unmeasured in the output.
+    let cut_box: Box3 = "5,0,0:7,2,1".parse().unwrap();
+    let cut = crop(&mut file, WindowRequest::strict(0, cut_box), 4, 501).unwrap();
+    let direct = read_window(&mut open(encoded(BASIN)), WindowRequest::strict(0, cut_box)).unwrap();
+    assert_eq!(cut.coverage, direct.coverage());
+
+    let mut reopened = open(bytes(&cut.package));
+    // Covered calcite survives at its source address.
+    assert_eq!(reopened.locate(0, Point::new(5, 0, 0)).unwrap(), Cell::Solid("calcite".into()));
+    // The rest of the crossed coarse tile is unknown in the crop.
+    assert_eq!(reopened.locate(0, Point::new(4, 0, 0)).unwrap(), Cell::Unknown);
+    assert_eq!(reopened.locate(0, Point::new(7, 0, 0)).unwrap(), Cell::Unknown);
+
+    // A window clipped against the crop extent returns identical coverage.
+    let window = read_window(&mut reopened, WindowRequest::strict(0, cut_box)).unwrap();
+    assert_eq!(window.coverage(), direct.coverage());
+}
+
+#[test]
+fn crop_preserves_higher_level_coordinates() {
+    let mut file = open(encoded(LEDGE));
+    let extent = file.header.grid.extent;
+    let request = WindowRequest::strict(1, "2,0,0:6,2,2".parse().unwrap());
+    let cut = crop(&mut file, request, 2, 601).unwrap();
+    let mut reopened = open(bytes(&cut.package));
+    assert_eq!(reopened.header.grid.extent, extent);
+    // Level 1 samples keep their level-1 addresses rather than restarting at 0.
+    let direct = read_window(&mut open(encoded(LEDGE)), request).unwrap();
+    let window = read_window(&mut reopened, request).unwrap();
+    assert_eq!(window.coverage(), direct.coverage());
+    assert!(reopened.locate(1, Point::new(0, 0, 0)).is_ok());
 }
 
 #[test]

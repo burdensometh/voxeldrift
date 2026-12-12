@@ -43,7 +43,7 @@ During an interrupted copy, the file may retain intact metadata and some verifie
 "$VD" unpack work/runs.vxd work/recovered.vxsrc
 ```
 
-Comparison reports occupancy changes, material changes and missing observations separately. It compares the same level at common positions. A crop writes the selected samples as an independent level-zero archive on a compact local grid. Transcode verifies the complete body of every selected tile and can choose another storage representation. Output archives are staged beside their destination and published after the new content has been flushed and synchronized.
+Comparison reports occupancy changes, material changes and missing observations separately. It compares the same level at common positions. A crop writes the selected samples as an independent archive that keeps the source grid, extent, level numbering and anchor table: every measured sample keeps its original level coordinate and tile key, so the reopened crop is queried with the same world coordinates as the source. A cut that crosses a coarse tile leaves the uncovered slots of that tile unknown, and material totals count only the volume actually inside the cut. Recropping or transcoding a crop therefore reproduces the same observations as reading the same range straight from the source. The operation rejects an output tile containing measured values from more than one anchor. Transcode verifies the complete body of every selected tile and can choose another storage representation. Output archives are staged beside their destination and published after the new content has been flushed and synchronized.
 
 For larger and entirely synthetic bodies, choose the extent, tile edge, level count, pattern and seed. A fixed seed is repeatable.
 
