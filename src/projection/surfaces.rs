@@ -51,7 +51,7 @@ impl SurfaceReport {
                 current.measured_air += area;
                 total.measured_air += area;
             }
-            Some(Cell::Unknown) => {
+            Some(Cell::Unknown | Cell::Damaged) => {
                 current.unknown_contact += area;
                 total.unknown_contact += area;
             }

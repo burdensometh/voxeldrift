@@ -93,7 +93,7 @@ pub fn material_trace<R: Read + Seek>(archive: &mut Archive<R>, level: u8, reque
             let volume = footprint.count()?;
             match tile.tile.get(slot)? {
                 LocalCell::Empty => trace.empty_volume = charge(trace.empty_volume, volume)?,
-                LocalCell::Unknown => {}
+                LocalCell::Unknown | LocalCell::Damaged => {}
                 LocalCell::Material(slot) => {
                     let def = Definition {
                         material: anchor.name(slot)?.to_owned(),

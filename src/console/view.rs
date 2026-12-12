@@ -1,7 +1,7 @@
 use super::args::Invocation;
 use std::io::Write;
 use voxeldrift::octants::{choose, parent_report, LevelPreference};
-use voxeldrift::projection::{compare as compare_windows, read_window, ReadPolicy, WindowRequest};
+use voxeldrift::projection::{compare as compare_windows, damage as damage_report, read_window, ReadPolicy, WindowRequest};
 use voxeldrift::tiles::{for_each, Point, TileKey};
 use voxeldrift::{Error, Result};
 
@@ -54,8 +54,8 @@ pub fn window(args: Invocation, out: &mut impl Write) -> Result<()> {
     let result = read_window(&mut archive, request)?;
     let counts = result.coverage();
     writeln!(
-        out, "window level={} world={} samples={} count={} empty={} solid={} unknown={} body_bytes={} seeks={} reads={} verified={} absent={} faults={} digest={:016x}",
-        result.level, result.world, result.samples, counts.total(), counts.empty, counts.solid, counts.unknown,
+        out, "window level={} world={} samples={} count={} empty={} solid={} unknown={} damaged={} body_bytes={} seeks={} reads={} verified={} absent={} faults={} digest={:016x}",
+        result.level, result.world, result.samples, counts.total(), counts.empty, counts.solid, counts.unknown, counts.damaged,
         result.costs.body_bytes, result.costs.seeks, result.costs.reads, result.costs.tiles_verified,
         result.missing_tiles, result.faults.len(), result.content_digest()
     )?;
@@ -73,6 +73,26 @@ pub fn window(args: Invocation, out: &mut impl Write) -> Result<()> {
             writeln!(out, "cell point={point} value={}", result.get(point)?)?;
             Ok(())
         })?;
+    }
+    Ok(())
+}
+
+pub fn damage(args: Invocation, out: &mut impl Write) -> Result<()> {
+    let mut archive = args.archive(0)?;
+    let request = WindowRequest {
+        level: args.value(1, "level")?,
+        world: args.value(2, "world box")?,
+        budget: None,
+        policy: ReadPolicy::Tolerant,
+    };
+    let report = damage_report(&mut archive, request)?;
+    let footprint = report.footprint.map(|box3| box3.to_string()).unwrap_or_else(|| "none".to_owned());
+    writeln!(out,
+        "damage declared={} measured={} unknown={} damaged={} footprint={footprint} faults={} clean={}",
+        report.declared, report.measured, report.unknown, report.damaged, report.faults.len(), report.clean()
+    )?;
+    for key in report.faults {
+        writeln!(out, "damage-fault key={key}")?;
     }
     Ok(())
 }

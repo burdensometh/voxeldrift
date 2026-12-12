@@ -1,4 +1,5 @@
 mod compare;
+mod damage;
 mod export;
 mod points;
 mod retile;
@@ -8,7 +9,8 @@ mod surfaces;
 mod window;
 
 pub use compare::{compare, Comparison, Difference, Relation};
-pub use export::{crop, transcode, CropSummary};
+pub use damage::{damage, overlaps_damage, DamageReport};
+pub use export::{crop, salvage_crop, transcode, CropSummary};
 pub use points::{read_points, BatchRead, ObservationAddress, PointResult, PointState};
 pub use retile::{retile, RetileReport, RetileRequest};
 pub use sampling::{trace, traces, Line, RunProfile, Trace, TraceSet};

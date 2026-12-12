@@ -2,7 +2,7 @@ use super::args::Invocation;
 use std::fs::{File, OpenOptions};
 use std::io::{BufReader, BufWriter, Write};
 use voxeldrift::package::{ingest_rows, pack_path, parse_volume_path, write_volume, OnRepeat, PackSummary, Pattern, SampleDesign};
-use voxeldrift::projection::{crop as crop_package, retile as retile_package, transcode as transcode_package, RetileRequest, WindowRequest};
+use voxeldrift::projection::{crop as crop_package, retile as retile_package, salvage_crop, transcode as transcode_package, ReadPolicy, RetileRequest, WindowRequest};
 use voxeldrift::tiles::{Grid, TileCodec};
 use voxeldrift::{Error, Result};
 
@@ -59,16 +59,46 @@ pub fn unpack(args: Invocation, output: &mut impl Write) -> Result<()> {
 
 pub fn crop(args: Invocation, output: &mut impl Write) -> Result<()> {
     let mut archive = args.archive(0)?;
-    let request = WindowRequest::strict(args.value(1, "level")?, args.value(2, "world box")?);
     let edge = args.parse_option("edge")?.unwrap_or(archive.header.grid.edge);
     let serial = args.parse_option("serial")?.unwrap_or(archive.header.serial);
+    let level = args.value(1, "level")?;
+    let world = args.value(2, "world box")?;
+    let target = args.operand(3);
+    if args.flag("tolerant") {
+        let request = WindowRequest { level, world, budget: None, policy: ReadPolicy::Tolerant };
+        let result = salvage_crop(&mut archive, request, edge, serial)?;
+        return report_crop(&result, target, output);
+    }
+    let request = WindowRequest::strict(level, world);
     let result = crop_package(&mut archive, request, edge, serial)?;
-    let packed = pack_path(&result.package, args.operand(3))?;
+    report_crop(&result, target, output)
+}
+
+pub fn salvage(args: Invocation, output: &mut impl Write) -> Result<()> {
+    let mut archive = args.archive(0)?;
+    let request = WindowRequest {
+        level: args.value(1, "level")?,
+        world: args.value(2, "world box")?,
+        budget: None,
+        policy: ReadPolicy::Tolerant,
+    };
+    let edge = args.parse_option("edge")?.unwrap_or(archive.header.grid.edge);
+    let serial = args.parse_option("serial")?.unwrap_or(archive.header.serial);
+    let result = salvage_crop(&mut archive, request, edge, serial)?;
+    report_crop(&result, args.operand(3), output)
+}
+
+fn report_crop(result: &voxeldrift::projection::CropSummary, target: &str, output: &mut impl Write) -> Result<()> {
+    let packed = pack_path(&result.package, target)?;
     writeln!(output,
-        "crop world={} source_level={} source_digest={:016x} empty={} solid={} unknown={}",
+        "crop world={} source_level={} source_digest={:016x} empty={} solid={} unknown={} damaged={} faults={} self_contained={}",
         result.input_world, result.source_level, result.source_digest,
-        result.coverage.empty, result.coverage.solid, result.coverage.unknown
+        result.coverage.empty, result.coverage.solid, result.coverage.unknown,
+        result.coverage.damaged, result.faults.len(), result.self_contained()
     )?;
+    for key in &result.faults {
+        writeln!(output, "crop-fault key={key}")?;
+    }
     print_pack(packed, output)
 }
 

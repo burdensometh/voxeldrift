@@ -13,11 +13,17 @@ pub enum Relation {
     LeftUnmeasured,
     RightUnmeasured,
     BothUnmeasured,
+    LeftDamaged,
+    RightDamaged,
+    BothDamaged,
 }
 
 impl Relation {
     pub fn of(left: &Cell, right: &Cell) -> Self {
         match (left, right) {
+            (Cell::Damaged, Cell::Damaged) => Self::BothDamaged,
+            (Cell::Damaged, _) => Self::LeftDamaged,
+            (_, Cell::Damaged) => Self::RightDamaged,
             (Cell::Unknown, Cell::Unknown) => Self::BothUnmeasured,
             (Cell::Unknown, _) => Self::LeftUnmeasured,
             (_, Cell::Unknown) => Self::RightUnmeasured,
@@ -35,6 +41,9 @@ impl Relation {
             Self::LeftUnmeasured => "left-unmeasured",
             Self::RightUnmeasured => "right-unmeasured",
             Self::BothUnmeasured => "both-unmeasured",
+            Self::LeftDamaged => "left-damaged",
+            Self::RightDamaged => "right-damaged",
+            Self::BothDamaged => "both-damaged",
         }
     }
 }
@@ -92,7 +101,7 @@ pub fn compare<L: Read + Seek, R: Read + Seek>(
         if relation == Relation::MaterialChange {
             *result.transitions.entry((a.name().to_owned(), b.name().to_owned())).or_default() += 1;
         }
-        if !matches!(relation, Relation::Match | Relation::BothUnmeasured)
+        if !matches!(relation, Relation::Match | Relation::BothUnmeasured | Relation::BothDamaged)
             && result.differences.len() < examples
         {
             result.differences.push(Difference { point, relation, left: a.clone(), right: b.clone() });

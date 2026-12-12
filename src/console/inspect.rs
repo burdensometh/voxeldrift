@@ -9,9 +9,10 @@ pub fn summary(args: Invocation, out: &mut impl Write) -> Result<()> {
     let header = archive.header;
     let report = inventory(&archive)?;
     writeln!(
-        out, "archive version=1 serial={} extent={} edge={} levels={} anchors={} tiles={} body_bytes={} physical={} declared={} complete={}",
+        out, "archive version=1 serial={} extent={} edge={} levels={} anchors={} tiles={} body_bytes={} physical={} declared={} complete={} damage={}",
         header.serial, header.grid.extent, header.grid.edge, header.grid.levels, header.anchor_count,
-        header.tile_count, report.declared_body_bytes, archive.physical_len, header.declared_end, report.complete
+        header.tile_count, report.declared_body_bytes, archive.physical_len, header.declared_end, report.complete,
+        archive.has_damage()
     )?;
     for (number, level) in report.levels {
         writeln!(out,

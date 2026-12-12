@@ -19,6 +19,10 @@ pub struct Header {
     pub body_offset: u64,
     pub declared_end: u64,
     pub serial: u64,
+    /// Local material symbol reserved for unreadable samples in a salvage
+    /// crop. Zero in an ordinary archive. When set, that symbol is decoded as
+    /// damaged rather than as a material, and no anchor may define it.
+    pub damage_symbol: u8,
 }
 
 impl Header {
@@ -38,7 +42,12 @@ impl Header {
             body_offset,
             declared_end: body_offset,
             serial,
+            damage_symbol: 0,
         })
+    }
+
+    pub fn has_damage(self) -> bool {
+        self.damage_symbol != 0
     }
 
     pub fn palette_range(self) -> Range<u64> {
@@ -59,7 +68,8 @@ impl Header {
         put_u16(&mut bytes, 1);
         put_u16(&mut bytes, self.grid.edge);
         bytes.push(self.grid.levels);
-        bytes.extend_from_slice(&[0; 3]);
+        bytes.push(self.damage_symbol);
+        bytes.extend_from_slice(&[0; 2]);
         put_point(&mut bytes, self.grid.extent);
         put_u32(&mut bytes, self.anchor_count);
         put_u32(&mut bytes, self.tile_count);
@@ -83,7 +93,8 @@ impl Header {
         }
         let edge = cursor.u16()?;
         let levels = cursor.byte()?;
-        cursor.zeros(3)?;
+        let damage_symbol = cursor.byte()?;
+        cursor.zeros(2)?;
         let extent = cursor.point()?;
         let grid = Grid::new(extent, edge, levels).map_err(|error| Error::format(error.to_string()))?;
         let header = Self {
@@ -95,6 +106,7 @@ impl Header {
             body_offset: cursor.u64()?,
             declared_end: cursor.u64()?,
             serial: cursor.u64()?,
+            damage_symbol,
         };
         cursor.finish()?;
         header.validate()?;
@@ -113,6 +125,9 @@ impl Header {
         };
         if !(12..=MAX_PALETTE_BYTES as u64).contains(&palette_len) {
             return Err(Error::format("invalid material table span"));
+        }
+        if self.damage_symbol != 0 && self.damage_symbol != crate::tiles::DAMAGE_SYMBOL {
+            return Err(Error::format("unsupported damage marker symbol"));
         }
         let directory_len = u64::from(self.tile_count) * ENTRY_BYTES as u64;
         if self.directory_offset.checked_add(directory_len) != Some(self.body_offset)

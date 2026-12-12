@@ -44,7 +44,13 @@ impl<R: Read + Seek> Archive<R> {
         let directory = source.read_at(header.directory_range(), ReadCost::Metadata)?;
         let directory = decode_directory(&directory, header)?;
         for entry in directory.iter() {
-            catalog.get(entry.anchor)?;
+            let anchor = catalog.get(entry.anchor)?;
+            if header.has_damage() && anchor.len() >= usize::from(crate::tiles::DAMAGE_SYMBOL) {
+                return Err(Error::format(format!(
+                    "tile {} uses anchor {} with a material slot reserved for damage",
+                    entry.key, entry.anchor
+                )));
+            }
         }
         Ok(Self { reader: source, header, directory, catalog, physical_len })
     }
@@ -69,6 +75,12 @@ impl<R: Read + Seek> Archive<R> {
         self.header.declared_end == self.physical_len
     }
 
+    /// True when this archive records samples whose payload could not be
+    /// verified at the time it was written (a salvage crop).
+    pub fn has_damage(&self) -> bool {
+        self.header.has_damage()
+    }
+
     pub fn tile_keys(&self, level: u8, samples: Box3) -> Result<Vec<TileKey>> {
         let tiles = self.header.grid.tiles_for(level, samples)?;
         Ok(self.directory.select(level, tiles).map(|entry| entry.key).collect())
@@ -81,13 +93,14 @@ impl<R: Read + Seek> Archive<R> {
             return Err(Error::format(format!("tile {key} payload checksum mismatch")));
         }
         let resolved = self.catalog.get(descriptor.anchor)?;
-        let tile = Tile::decode(
+        let tile = Tile::decode_with_damage(
             self.header.grid,
             key,
             descriptor.anchor,
             descriptor.codec,
             descriptor.runs,
             resolved.len(),
+            self.header.has_damage(),
             &data,
         )?;
         if tile.stats() != descriptor.stats {

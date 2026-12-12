@@ -63,6 +63,7 @@ pub fn pack(package: &Package, writer: &mut (impl Write + Seek)) -> Result<PackS
     )?;
     let mut dense_tiles = 0;
     let mut run_tiles = 0;
+    let mut carries_damage = false;
     let mut directory = Vec::with_capacity((header.body_offset - header.directory_offset) as usize);
     let mut physical_offset = header.body_offset;
     writer.seek(SeekFrom::Start(physical_offset))?;
@@ -72,6 +73,7 @@ pub fn pack(package: &Package, writer: &mut (impl Write + Seek)) -> Result<PackS
         }
         let anchor = package.catalog.get(spec.tile.anchor)?;
         let data = spec.tile.encode(package.grid, anchor.len(), spec.codec)?;
+        carries_damage |= data.damage;
         let length = u32::try_from(data.bytes.len()).map_err(|_| Error::contract("tile body too large"))?;
         let entry = Entry {
             key,
@@ -93,6 +95,9 @@ pub fn pack(package: &Package, writer: &mut (impl Write + Seek)) -> Result<PackS
         }
     }
     header.declared_end = physical_offset;
+    if carries_damage {
+        header.damage_symbol = crate::tiles::DAMAGE_SYMBOL;
+    }
     writer.seek(SeekFrom::Start(0))?;
     writer.write_all(&header.encode())?;
     writer.write_all(&anchors)?;

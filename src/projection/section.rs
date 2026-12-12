@@ -93,6 +93,7 @@ impl SectionRequest {
 pub struct Area {
     pub empty: u64,
     pub unknown: u64,
+    pub damaged: u64,
     pub material: BTreeMap<String, u64>,
 }
 
@@ -101,6 +102,7 @@ impl Area {
         match cell {
             Cell::Empty => self.empty += amount,
             Cell::Unknown => self.unknown += amount,
+            Cell::Damaged => self.damaged += amount,
             Cell::Solid(name) => {
                 *self.material.entry(name.to_owned()).or_default() += amount;
             }
@@ -108,7 +110,7 @@ impl Area {
     }
 
     pub fn total(&self) -> u64 {
-        self.empty + self.unknown + self.material.values().sum::<u64>()
+        self.empty + self.unknown + self.damaged + self.material.values().sum::<u64>()
     }
 }
 

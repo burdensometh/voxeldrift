@@ -49,7 +49,7 @@ pub struct HierarchyReport {
 }
 
 fn verdict(actual: &Cell, evidence: &Support) -> Verdict {
-    if *actual == Cell::Unknown {
+    if matches!(actual, Cell::Unknown | Cell::Damaged) {
         return Verdict::MissingParent;
     }
     if evidence.known() == 0 {
@@ -58,7 +58,7 @@ fn verdict(actual: &Cell, evidence: &Support) -> Verdict {
     let matches = match actual {
         Cell::Empty => evidence.empty > 0,
         Cell::Solid(material) => evidence.solid.contains_key(material),
-        Cell::Unknown => unreachable!(),
+        Cell::Unknown | Cell::Damaged => unreachable!(),
     };
     if !matches {
         return Verdict::Disagrees;

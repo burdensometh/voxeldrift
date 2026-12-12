@@ -24,7 +24,9 @@ const USAGE: &str = "VoxelDrift v1
   compare LEFT RIGHT LEVEL BOX [--examples N] [--tolerant]
   plan ARCHIVE BOX BYTES [--prefer finest|cheapest|covered]
   parent ARCHIVE LEVEL X,Y,Z
-  crop ARCHIVE LEVEL BOX OUTPUT [--edge N] [--serial N]
+  crop ARCHIVE LEVEL BOX OUTPUT [--edge N] [--serial N] [--tolerant]
+  salvage ARCHIVE LEVEL BOX OUTPUT [--edge N] [--serial N]
+  damage ARCHIVE LEVEL BOX
   transcode ARCHIVE OUTPUT [--codec runs|dense|auto] [--levels N,N]
   retile ARCHIVE EDGE OUTPUT [--level N] [--codec runs|dense|auto]
   audit ARCHIVE [--level N] [--world BOX] [--index-only] [--budget BYTES]
@@ -66,7 +68,9 @@ pub fn run(values: impl IntoIterator<Item = String>, out: &mut impl Write) -> Re
         "window" => parse(values, 3, &["cells", "tolerant"], &["budget"]),
         "compare" => parse(values, 4, &["tolerant"], &["examples"]),
         "plan" => parse(values, 3, &[], &["prefer"]),
-        "crop" => parse(values, 4, &[], &["edge", "serial"]),
+        "crop" => parse(values, 4, &["tolerant"], &["edge", "serial"]),
+        "salvage" => parse(values, 4, &[], &["edge", "serial"]),
+        "damage" => parse(values, 3, &[], &[]),
         "transcode" => parse(values, 2, &[], &["codec", "levels"]),
         "retile" => parse(values, 3, &[], &["codec", "level"]),
         "audit" => parse(values, 1, &["index-only"], &["level", "world", "budget"]),
@@ -95,6 +99,8 @@ fn dispatch(command: &str, invocation: Invocation, output: &mut impl Write) -> R
         "ingest" => derive::ingest(invocation, output)?,
         "unpack" => derive::unpack(invocation, output)?,
         "crop" => derive::crop(invocation, output)?,
+        "salvage" => derive::salvage(invocation, output)?,
+        "damage" => view::damage(invocation, output)?,
         "transcode" => derive::transcode(invocation, output)?,
         "retile" => derive::retile(invocation, output)?,
         "tile" => view::tile(invocation, output)?,

@@ -31,11 +31,14 @@ Level zero uses the declared extent. Level `n` uses a step of `2^n` and an exten
 
 The v1 stream starts with a fixed 80-byte little-endian header, followed by the complete anchor table, then the fixed-width directory, then complete tile bodies. Every range is half open. Offsets are absolute byte positions from the start of the file. Fixed checksums use FNV-1a-32 for accidental corruption detection.
 
+One header byte after the level count carries a damage-marker selector. Zero means the archive is ordinary and material symbol 254 is an ordinary slot. A value of 254 declares a salvage archive: that symbol records samples whose payload could not be verified (see [Salvage archives](#salvage-archives)), and an anchor may then define at most 253 materials. Writers set it only when a tile actually stores a damage marker.
+
 | Header field | Bytes |
 | --- | ---: |
 | Magic `VOXELD01` | 8 |
 | Version, tile edge | 2 each |
-| Level count, reserved zero bytes | 1 + 3 |
+| Level count, damage symbol | 1 each |
+| Reserved zero bytes | 2 |
 | World extent x, y, z | 4 each |
 | Anchor count, tile count | 4 each |
 | Anchor offset, directory offset, body offset, declared end | 8 each |
@@ -47,3 +50,7 @@ The anchor table starts with `VXAP` and its 4-byte count. Each record starts wit
 Each 56-byte directory row covers one tile. It stores a 16-byte key (level byte, three reserved zero bytes and three 32-bit coordinates), 4-byte anchor ID, 8-byte offset, 4-byte length, 4-byte body checksum, two 4-byte counts for measured and solid cells, 4-byte run count, one codec byte, three zero bytes and its own 4-byte checksum. Rows are in increasing logical key order. Their physical byte ranges form a contiguous partition of the declared body. The physical file can end inside that body during a transfer. The directory and table must still be completely readable.
 
 The body begins with a 32-byte prefix. It contains `VXTL`, the 16-byte key, the 4-byte anchor ID, the 4-byte run count and the 4-byte number of Morton slots. Codec 1 is a sequence of 12-byte runs holding start/count as two 32-bit values, a material symbol and three reserved bytes. Runs are ordered and disjoint, and slots with no run are unknown. Codec 2 uses one symbol per Morton slot. Its run count is zero. The checksum covers the prefix plus all body bytes. The body identity and counters must agree with their directory row.
+
+## Salvage archives
+
+A salvage archive is a normal v1 stream whose header damage symbol is 254. In its bodies that symbol marks a sample inside a region whose source payload could not be verified. A reader reports it as `damaged`, distinct from `empty` (measured and known), a material, and `unknown` (never measured). Damage samples are not counted as measured or solid by the directory counters. Such an archive may define at most 253 materials in any anchor, since slot 254 is reserved. Writers reject a material named `damaged`, and readers of an ordinary archive (damage symbol zero) keep decoding symbol 254 as a material slot. A salvage crop written by `salvage` uses a compact level-zero grid, exactly like `crop`, and copies confirmed state verbatim.

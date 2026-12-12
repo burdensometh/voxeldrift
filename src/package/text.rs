@@ -146,15 +146,15 @@ impl Draft {
             let tile_box = grid.tile_box(draft.tile.key)?;
             for edit in draft.edits {
                 match edit {
-                    Edit::Point(point, material) => draft.tile.set_point(grid, point, anchor.local(&material)?)?,
+                    Edit::Point(point, material) => draft.tile.set_point(grid, point, local_cell(anchor, &material)?)?,
                     Edit::Fill(bounds, material) => {
                         if !tile_box.contains_box(bounds) {
                             return Err(Error::contract(format!("fill {bounds} exceeds tile {}", draft.tile.key)));
                         }
-                        draft.tile.fill(grid, bounds, anchor.local(&material)?)?;
+                        draft.tile.fill(grid, bounds, local_cell(anchor, &material)?)?;
                     }
                     Edit::Run(start, count, material) => {
-                        draft.tile.apply_run(Run { start, count, cell: anchor.local(&material)? })?;
+                        draft.tile.apply_run(Run { start, count, cell: local_cell(anchor, &material)? })?;
                     }
                 }
             }
@@ -166,6 +166,13 @@ impl Draft {
 
 fn number<T: std::str::FromStr>(text: &str, label: &str) -> Result<T> {
     text.parse().map_err(|_| Error::contract(format!("invalid {label} {text:?}")))
+}
+
+fn local_cell(anchor: &crate::palette::ResolvedAnchor, material: &str) -> Result<crate::tiles::LocalCell> {
+    if material == "damaged" {
+        return Ok(crate::tiles::LocalCell::Damaged);
+    }
+    anchor.local(material)
 }
 
 pub fn parse_volume(mut input: impl BufRead) -> Result<Package> {
@@ -204,6 +211,7 @@ fn write_tile(package: &Package, spec: &TileSpec, output: &mut impl Write) -> Re
         let name = match run.cell {
             LocalCell::Empty => "empty",
             LocalCell::Unknown => "unknown",
+            LocalCell::Damaged => "damaged",
             LocalCell::Material(slot) => anchor.name(slot)?,
         };
         writeln!(output, "run {} {} {name}", run.start, run.count)?;

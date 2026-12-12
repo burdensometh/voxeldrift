@@ -31,6 +31,7 @@ pub struct Coverage {
     pub empty: u64,
     pub unknown: u64,
     pub solid: u64,
+    pub damaged: u64,
     pub materials: BTreeMap<String, u64>,
 }
 
@@ -39,6 +40,7 @@ impl Coverage {
         match cell {
             Cell::Empty => self.empty += 1,
             Cell::Unknown => self.unknown += 1,
+            Cell::Damaged => self.damaged += 1,
             Cell::Solid(name) => {
                 self.solid += 1;
                 *self.materials.entry(name.clone()).or_default() += 1;
@@ -51,7 +53,7 @@ impl Coverage {
     }
 
     pub fn total(&self) -> u64 {
-        self.measured() + self.unknown
+        self.measured() + self.unknown + self.damaged
     }
 }
 
@@ -70,11 +72,12 @@ pub struct Window {
     pub inspected: Vec<TileKey>,
     pub missing_tiles: u64,
     pub costs: IoStats,
+    pub edge: u16,
     cells: Vec<Cell>,
 }
 
 impl Window {
-    pub(crate) fn new(level: u8, world: Box3, samples: Box3) -> Result<Self> {
+    pub(crate) fn new(level: u8, world: Box3, samples: Box3, edge: u16) -> Result<Self> {
         let count = samples.count()?;
         if count > MAX_WINDOW_CELLS {
             return Err(Error::contract(format!(
@@ -89,6 +92,7 @@ impl Window {
             inspected: Vec::new(),
             missing_tiles: 0,
             costs: IoStats::default(),
+            edge,
             cells: vec![Cell::Unknown; count as usize],
         })
     }
@@ -117,6 +121,42 @@ impl Window {
         summary
     }
 
+    /// Cells that were confirmed measured before the source stopped being
+    /// readable. They keep their measured state in a salvage crop.
+    pub fn confirmed(&self) -> u64 {
+        self.cells.iter().filter(|cell| cell.is_measured()).count() as u64
+    }
+
+    /// Mark every sample not confirmed by a readable payload as damaged. This
+    /// is how a tolerant read distinguishes "the source was cut off here" from
+    /// "the source never measured this cell": both start out unknown, but only
+    /// the first is inside a failed tile's footprint.
+    pub fn mark_faults(&mut self) {
+        let failed: Vec<TileKey> = self.faults.iter().map(|fault| fault.key).collect();
+        let edge = self.edge;
+        if failed.is_empty() || edge == 0 {
+            return;
+        }
+        let edge = u32::from(edge);
+        for key in failed {
+            if key.level != self.level {
+                continue;
+            }
+            let origin = Point(key.tile.0.map(|value| value * edge));
+            let Ok(upper) = origin.checked_add(Point([edge; 3])) else { continue };
+            let Ok(tile_box) = Box3::new(origin, upper) else { continue };
+            let Some(overlap) = tile_box.intersection(self.samples) else { continue };
+            for_each(overlap, |point| {
+                let index = self.samples.linear(point).expect("overlap lies inside samples");
+                if !self.cells[index].is_measured() {
+                    self.cells[index] = Cell::Damaged;
+                }
+                Ok(())
+            })
+            .expect("damage marking walks a rectangular box");
+        }
+    }
+
     pub fn content_digest(&self) -> u64 {
         let mut signature = 0xcbf2_9ce4_8422_2325u64;
         for cell in self.cells() {
@@ -124,6 +164,7 @@ impl Window {
                 Cell::Unknown => 0xA1,
                 Cell::Empty => 0xA2,
                 Cell::Solid(_) => 0xA3,
+                Cell::Damaged => 0xA4,
             };
             signature = (signature ^ tag).wrapping_mul(0x100_0000_01b3);
             if let Cell::Solid(name) = cell {
@@ -159,7 +200,7 @@ pub fn read_window<R: Read + Seek>(archive: &mut Archive<R>, request: WindowRequ
     let clipped = grid.world_box()?.intersection(request.world)
         .ok_or_else(|| Error::contract("window misses the archive extent"))?;
     let samples = grid.samples_for(request.level, clipped)?;
-    let mut window = Window::new(request.level, clipped, samples)?;
+    let mut window = Window::new(request.level, clipped, samples, grid.edge)?;
     let tile_box = grid.tiles_for(request.level, samples)?;
     let keys = archive.tile_keys(request.level, samples)?;
     window.missing_tiles = tile_box.count()? - keys.len() as u64;

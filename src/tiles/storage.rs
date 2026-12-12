@@ -6,13 +6,18 @@ use std::fmt;
 pub const BODY_HEAD: usize = 32;
 const RAW_MAGIC: &[u8; 4] = b"VXTL";
 const RUN_BYTES: usize = 12;
-const UNKNOWN_SYMBOL: u8 = 255;
+pub const UNKNOWN_SYMBOL: u8 = 255;
+/// Reserved symbol meaning the sample lies inside a region whose payload could
+/// not be verified. It is deliberately distinct from measured empty (0),
+/// measured material (1..=253) and never-measured unknown (255).
+pub const DAMAGE_SYMBOL: u8 = 254;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Cell {
     Empty,
     Unknown,
     Solid(String),
+    Damaged,
 }
 
 impl Cell {
@@ -21,11 +26,12 @@ impl Cell {
             Self::Empty => "empty",
             Self::Unknown => "unknown",
             Self::Solid(name) => name,
+            Self::Damaged => "damaged",
         }
     }
 
     pub fn is_measured(&self) -> bool {
-        !matches!(self, Self::Unknown)
+        matches!(self, Self::Empty | Self::Solid(_))
     }
 }
 
@@ -43,6 +49,7 @@ pub enum LocalCell {
     Unknown,
     Empty,
     Material(u8),
+    Damaged,
 }
 
 impl LocalCell {
@@ -54,19 +61,39 @@ impl LocalCell {
         }
     }
 
+    /// Parse a symbol, honouring a reserved damage marker. An ordinary archive
+    /// (no marker) keeps 254 as a normal material slot; only a salvage archive
+    /// whose header reserves that symbol decodes it as damaged.
+    pub fn parse_with(value: u8, damage_marker: bool) -> Self {
+        if damage_marker && value == DAMAGE_SYMBOL {
+            Self::Damaged
+        } else {
+            Self::parse(value)
+        }
+    }
+
     pub fn symbol(self) -> u8 {
         match self {
             Self::Unknown => UNKNOWN_SYMBOL,
             Self::Empty => 0,
             Self::Material(index) => index,
+            Self::Damaged => DAMAGE_SYMBOL,
         }
     }
 
     pub fn validate(self, material_count: usize) -> Result<()> {
-        if let Self::Material(id) = self {
-            if id == 0 || id == UNKNOWN_SYMBOL || usize::from(id) > material_count {
-                return Err(Error::format(format!("local material {id} is not in the anchor")));
+        match self {
+            Self::Material(id) => {
+                if id == 0 || id == UNKNOWN_SYMBOL || usize::from(id) > material_count {
+                    return Err(Error::format(format!("local material {id} is not in the anchor")));
+                }
             }
+            Self::Damaged if material_count >= usize::from(DAMAGE_SYMBOL) => {
+                return Err(Error::format(
+                    "damage marker collides with the highest material slot",
+                ));
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -81,7 +108,7 @@ pub struct TileStats {
 impl TileStats {
     pub fn observe(&mut self, local: LocalCell, count: u32) {
         match local {
-            LocalCell::Unknown => {}
+            LocalCell::Unknown | LocalCell::Damaged => {}
             LocalCell::Empty => self.measured += count,
             LocalCell::Material(_) => {
                 self.measured += count;
@@ -153,6 +180,7 @@ pub struct EncodedTile {
     pub runs: u32,
     pub digest: u32,
     pub bytes: Vec<u8>,
+    pub damage: bool,
 }
 
 impl Tile {
@@ -274,12 +302,14 @@ impl Tile {
             }
             TileCodec::Dense => bytes.extend(self.cells.iter().map(|&cell| cell.symbol())),
         }
+        let damage_present = self.cells.iter().any(|&cell| cell == LocalCell::Damaged);
         Ok(EncodedTile {
             codec: chosen,
             stats: self.stats(),
             runs: run_count,
             digest: digest(&bytes),
             bytes,
+            damage: damage_present,
         })
     }
 
@@ -290,6 +320,23 @@ impl Tile {
         codec: TileCodec,
         runs: u32,
         material_count: usize,
+        bytes: &[u8],
+    ) -> Result<Self> {
+        Self::decode_with_damage(grid, key, anchor, codec, runs, material_count, false, bytes)
+    }
+
+    /// Decode a tile body. When `damage_symbol` is true, the reserved symbol
+    /// 254 decodes as `LocalCell::Damaged`; otherwise it is rejected so an
+    /// ordinary archive cannot smuggle in ambiguous samples.
+    #[allow(clippy::too_many_arguments)]
+    pub fn decode_with_damage(
+        grid: Grid,
+        key: TileKey,
+        anchor: u32,
+        codec: TileCodec,
+        runs: u32,
+        material_count: usize,
+        damage_symbol: bool,
         bytes: &[u8],
     ) -> Result<Self> {
         if bytes.len() != codec.body_len(grid.cell_count(), runs)? {
@@ -303,17 +350,21 @@ impl Tile {
         if cursor.u32()? != runs || cursor.u32()? != grid.cell_count() {
             return Err(Error::format("tile layout disagrees with directory"));
         }
+        let parse = |value: u8| -> Result<LocalCell> {
+            let cell = LocalCell::parse_with(value, damage_symbol);
+            cell.validate(material_count)?;
+            Ok(cell)
+        };
         let mut output = Self::new(grid, key, anchor)?;
         match codec {
             TileCodec::Runs => {
                 let mut previous_end = 0;
                 for _ in 0..runs {
-                    let run = Run {
-                        start: cursor.u32()?,
-                        count: cursor.u32()?,
-                        cell: LocalCell::parse(cursor.byte()?),
-                    };
+                    let start = cursor.u32()?;
+                    let count = cursor.u32()?;
+                    let cell = parse(cursor.byte()?)?;
                     cursor.zeros(3)?;
+                    let run = Run { start, count, cell };
                     if run.start < previous_end || run.cell == LocalCell::Unknown {
                         return Err(Error::format("tile runs overlap or encode implicit unknown"));
                     }
@@ -323,7 +374,7 @@ impl Tile {
             }
             TileCodec::Dense => {
                 for (target, &value) in output.cells.iter_mut().zip(cursor.take(grid.cell_count() as usize)?) {
-                    *target = LocalCell::parse(value);
+                    *target = parse(value)?;
                 }
             }
         }

@@ -38,9 +38,9 @@ pub fn section(args: Invocation, out: &mut impl Write) -> Result<()> {
     };
     let report = inspect_section(&mut archive, request)?;
     writeln!(out,
-        "section axis={} level={} sample_depth={} world={} rows={} area={} empty={} unknown={} transitions={} faults={} body_bytes={}",
+        "section axis={} level={} sample_depth={} world={} rows={} area={} empty={} unknown={} damaged={} transitions={} faults={} body_bytes={}",
         report.axis.name(), report.level, report.sample_depth, report.world, report.rows.len(),
-        report.area.total(), report.area.empty, report.area.unknown, report.distinct_edges, report.fault_tiles, report.stats.body_bytes
+        report.area.total(), report.area.empty, report.area.unknown, report.area.damaged, report.distinct_edges, report.fault_tiles, report.stats.body_bytes
     )?;
     for (material, area) in report.area.material {
         writeln!(out, "section-material material={material} area={area}")?;

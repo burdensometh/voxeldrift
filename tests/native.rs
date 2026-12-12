@@ -3,9 +3,9 @@ use voxeldrift::audit::{audit, check_prefix, delta, layout, material_trace, Chan
 use voxeldrift::octants::{choose, parent_report, survey, LevelPreference, ParentClass, Verdict};
 use voxeldrift::package::{ingest_rows, pack, parse_volume, write_volume, Archive, OnRepeat, Package};
 use voxeldrift::projection::{
-    compare, crop, read_points, read_window, retile, section, surfaces, trace, Axis, Line,
-    ObservationAddress, PointState, ReadPolicy, Relation, RetileRequest, SectionRequest,
-    SurfacePolicy, WindowRequest,
+    compare, crop, damage, overlaps_damage, read_points, read_window, retile, salvage_crop, section,
+    surfaces, trace, Axis, Line, ObservationAddress, PointState, ReadPolicy, Relation, RetileRequest,
+    SectionRequest, SurfacePolicy, WindowRequest,
 };
 use voxeldrift::tiles::{morton_decode, morton_encode, Cell, Point, TileKey};
 
@@ -221,4 +221,104 @@ fn hierarchy_survey_reads_parent_and_child_evidence_once_per_window() {
     assert_eq!(report.verdicts[&Verdict::Disagrees], 1);
     assert_eq!(report.evidence_volume, 27);
     assert_eq!(file.stats().tiles_verified, 3);
+}
+
+#[test]
+fn salvage_crop_preserves_confirmed_state_and_marks_only_damage() {
+    let original = encoded(BASIN);
+    let primary = open(original.clone());
+    let target = primary.directory.get("0@3,0,0".parse().unwrap()).unwrap();
+    let cut = target.offset as usize + 2;
+    let mut partial = open(original[..cut].to_vec());
+
+    // The tolerant read sees the confirmed tile and reports the cut one.
+    let region: voxeldrift::tiles::Box3 = "7,0,0:13,1,1".parse().unwrap();
+    let request = WindowRequest { level: 0, world: region, policy: ReadPolicy::Tolerant, budget: None };
+    let window = read_window(&mut partial, request).unwrap();
+    assert_eq!(window.get(Point::new(7, 0, 0)).unwrap(), &Cell::Empty);
+    assert_eq!(window.get(Point::new(8, 0, 0)).unwrap(), &Cell::Unknown);
+    assert_eq!(window.faults.len(), 1);
+    let confirmed = window.confirmed();
+
+    // Strict crop still refuses the damaged source.
+    assert!(crop(&mut partial, WindowRequest::strict(0, region), 4, 900).is_err());
+    // A tolerant request on the same entry point salvages instead.
+    let tolerant = crop(&mut partial, request, 4, 902).unwrap();
+    assert_eq!(tolerant.coverage.damaged, 1);
+
+    // Salvage succeeds, keeping one measured cell and marking one damaged
+    // cell; the unindexed gap between the tiles stays unknown.
+    let salvaged = salvage_crop(&mut partial, request, 4, 901).unwrap();
+    assert_eq!(salvaged.coverage.empty, 1);
+    assert_eq!(salvaged.coverage.solid, 0);
+    assert_eq!(salvaged.coverage.damaged, 1);
+    assert_eq!(salvaged.coverage.unknown, 4);
+    assert_eq!(confirmed, salvaged.coverage.measured());
+    assert!(!salvaged.self_contained());
+    assert_eq!(salvaged.faults, vec![target.key]);
+
+    let mut reopened = open(bytes(&salvaged.package));
+    assert!(reopened.has_damage());
+    assert!(reopened.is_complete());
+    let crop_region: voxeldrift::tiles::Box3 = "0,0,0:6,1,1".parse().unwrap();
+    let reopened_window = read_window(&mut reopened, WindowRequest::strict(0, crop_region)).unwrap();
+    assert_eq!(reopened_window.get(Point::new(0, 0, 0)).unwrap(), &Cell::Empty);
+    assert_eq!(reopened_window.get(Point::new(1, 0, 0)).unwrap(), &Cell::Unknown);
+    assert_eq!(reopened_window.get(Point::new(5, 0, 0)).unwrap(), &Cell::Damaged);
+    assert_eq!(reopened_window.coverage().measured(), 1);
+
+    // Damage inspection separates the damaged footprint from never-measured.
+    let report = damage(&mut reopened, WindowRequest::strict(0, crop_region)).unwrap();
+    assert!(report.declared);
+    assert_eq!(report.measured, 1);
+    assert_eq!(report.damaged, 1);
+    assert_eq!(report.unknown, 4);
+    assert!(!report.clean());
+    // Reading only the confirmed cell is clean.
+    let safe = damage(&mut reopened, WindowRequest::strict(0, "0,0,0:1,1,1".parse().unwrap())).unwrap();
+    assert!(safe.clean());
+    assert!(safe.footprint.is_none());
+
+    // The damage footprint predicts whether a candidate read is safe before
+    // reading it: the known-good cell is clear; a cell inside the failed tile
+    // is not.
+    let grid = reopened.header.grid;
+    let footprint = report.footprint;
+    assert!(!overlaps_damage(grid, 0, footprint, "0,0,0:1,1,1".parse().unwrap()).unwrap());
+    assert!(overlaps_damage(grid, 0, footprint, "5,0,0:6,1,1".parse().unwrap()).unwrap());
+}
+
+#[test]
+fn salvage_keeps_never_measured_cells_distinct_from_damage() {
+    // A window that spans a good tile, a never-written gap, and a cut tile.
+    let source = "volume 8,1,1 2 1 7\nanchor 1 -\nmaterial 1 quartz\nend\n\
+        tile 0@0,0,0 1 runs\nrun 0 1 quartz\nend\n\
+        tile 0@3,0,0 1 runs\nrun 0 1 empty\nend\n";
+    let package = parse_volume(source.as_bytes()).unwrap();
+    let file_bytes = bytes(&package);
+    let whole = open(file_bytes.clone());
+    let cut_key: TileKey = "0@3,0,0".parse().unwrap();
+    let entry = whole.directory.get(cut_key).unwrap();
+    let mut partial = open(file_bytes[..entry.offset as usize + 1].to_vec());
+
+    let region: voxeldrift::tiles::Box3 = "0,0,0:8,1,1".parse().unwrap();
+    let request = WindowRequest { level: 0, world: region, policy: ReadPolicy::Tolerant, budget: None };
+    let salvaged = salvage_crop(&mut partial, request, 2, 11).unwrap();
+    // One measured quartz cell, five never-measured cells between the tiles,
+    // and two damaged cells from the clipped second tile's 2-wide footprint.
+    assert_eq!(salvaged.coverage.solid, 1);
+    assert_eq!(salvaged.coverage.unknown, 5);
+    assert_eq!(salvaged.coverage.damaged, 2);
+
+    let mut reopened = open(bytes(&salvaged.package));
+    let report = damage(&mut reopened, WindowRequest::strict(0, "0,0,0:8,1,1".parse().unwrap())).unwrap();
+    assert_eq!((report.measured, report.unknown, report.damaged), (1, 5, 2));
+    // Gaps and damage occupy disjoint coordinates.
+    let window = read_window(&mut reopened, WindowRequest::strict(0, "0,0,0:8,1,1".parse().unwrap())).unwrap();
+    for x in 1..6 {
+        assert_eq!(window.get(Point::new(x, 0, 0)).unwrap(), &Cell::Unknown, "gap at {x}");
+    }
+    for x in 6..8 {
+        assert_eq!(window.get(Point::new(x, 0, 0)).unwrap(), &Cell::Damaged, "damage at {x}");
+    }
 }

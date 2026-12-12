@@ -9,6 +9,7 @@ use std::io::{Read, Seek};
 pub struct Support {
     pub solid: BTreeMap<String, u64>,
     pub unknown: u64,
+    pub damaged: u64,
     pub empty: u64,
 }
 
@@ -17,6 +18,7 @@ impl Support {
         match sample {
             Cell::Empty => self.empty += weight,
             Cell::Unknown => self.unknown += weight,
+            Cell::Damaged => self.damaged += weight,
             Cell::Solid(material) => *self.solid.entry(material.clone()).or_default() += weight,
         }
     }
@@ -26,13 +28,13 @@ impl Support {
     }
 
     pub fn total(&self) -> u64 {
-        self.known() + self.unknown
+        self.known() + self.unknown + self.damaged
     }
 
     pub fn class(&self) -> ParentClass {
         if self.known() == 0 {
             ParentClass::Unmeasured
-        } else if self.unknown > 0 {
+        } else if self.unknown > 0 || self.damaged > 0 {
             ParentClass::Partial
         } else if self.solid.is_empty() {
             ParentClass::Empty
@@ -47,6 +49,7 @@ impl Support {
         match existing {
             Cell::Empty => self.empty > 0,
             Cell::Unknown => self.unknown > 0,
+            Cell::Damaged => self.damaged > 0,
             Cell::Solid(material) => self.solid.contains_key(material),
         }
     }

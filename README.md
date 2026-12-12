@@ -32,6 +32,18 @@ A window's `body_bytes` counts bytes actually returned by the underlying reader 
 
 During an interrupted copy, the file may retain intact metadata and some verified tiles. To examine it, obtain body offsets from `directory` on the complete self-owned scan and make a copy containing only a prefix of those bytes. Ordinary and tolerant windows cover the same coordinates. Use `window --tolerant` to inspect a partial scan and list failed tile keys alongside the missing samples. Strict reads fail on a local verification error. `audit --index-only` checks declared ranges against the physical file length. By default `audit` also verifies readable tile payloads and exits with status 2 if any selected tile fails. `prefix COMPLETE PARTIAL` checks the metadata and the completed tiles in a copy, then reports the first unverified body boundary. Reported budget exhaustion is distinct from incomplete or invalid data.
 
+### Salvage a readable region
+
+`salvage` is the tolerant counterpart of `crop`. Where `crop` refuses a damaged archive, `salvage` copies every sample that a tolerant read could verify and records the rest:
+
+```sh
+"$VD" salvage work/partial.vxd 0 7,0,0:13,1,1 work/salvaged.vxd
+"$VD" window work/salvaged.vxd 0 0,0,0:6,1,1 --cells
+"$VD" damage work/salvaged.vxd 0 0,0,0:6,1,1
+```
+
+The output is an independent level-zero archive that opens without the source. Measured empty cells and materials are copied unchanged. Cells inside a failed tile's footprint are written with a reserved damage symbol (254) and read back as `damaged`; cells the source never measured stay `unknown`. The archive header reserves that symbol, so `unpack` writes it as `damaged` and `pack` restores it. `damage ARCHIVE LEVEL BOX` reports measured, unknown and damaged cell counts plus the world footprint of the damaged region; read a window whose footprint is `none` to stay clear of the failure. For a whole-file salvage, a damaged cell has no source material, so the output anchor lists zero materials. The original strict `crop` is unchanged and still rejects the truncated file; `crop --tolerant` is the same operation as `salvage`.
+
 ## Compare and derive archives
 
 ```sh

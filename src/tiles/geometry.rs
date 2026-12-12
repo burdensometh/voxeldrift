@@ -99,6 +99,13 @@ impl Box3 {
         ).ok()
     }
 
+    pub fn union(self, other: Self) -> Result<Self> {
+        Self::new(
+            self.lower.component_min(other.lower),
+            self.upper.component_max(other.upper),
+        )
+    }
+
     pub fn dimensions(self) -> Point {
         Point(std::array::from_fn(|axis| self.upper.0[axis] - self.lower.0[axis]))
     }

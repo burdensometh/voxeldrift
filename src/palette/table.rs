@@ -8,7 +8,7 @@ const MAX_CHAIN: usize = 64;
 pub fn validate_material(name: &str) -> Result<()> {
     if name.is_empty() || name.len() > 48
         || !name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
-        || matches!(name, "empty" | "unknown")
+        || matches!(name, "empty" | "unknown" | "damaged")
     {
         return Err(Error::contract(format!("invalid material name {name:?}")));
     }
@@ -85,6 +85,7 @@ impl ResolvedAnchor {
         match name {
             "empty" => Ok(LocalCell::Empty),
             "unknown" => Ok(LocalCell::Unknown),
+            "damaged" => Err(Error::contract("damage markers cannot be written as user material")),
             material => self.by_name.get(material).copied().map(LocalCell::Material)
                 .ok_or_else(|| Error::contract(format!("anchor {} has no material {material}", self.id))),
         }
@@ -94,6 +95,7 @@ impl ResolvedAnchor {
         match local {
             LocalCell::Unknown => Ok(Cell::Unknown),
             LocalCell::Empty => Ok(Cell::Empty),
+            LocalCell::Damaged => Ok(Cell::Damaged),
             LocalCell::Material(number) => Ok(Cell::Solid(self.name(number)?.to_owned())),
         }
     }
