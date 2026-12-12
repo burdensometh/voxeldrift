@@ -4,7 +4,7 @@ mod derive;
 mod inspect;
 mod view;
 
-use args::{parse, Invocation};
+use args::{parse, parse_repeatable, Invocation};
 use std::io::Write;
 use voxeldrift::{Error, Result};
 
@@ -27,6 +27,7 @@ const USAGE: &str = "VoxelDrift v1
   crop ARCHIVE LEVEL BOX OUTPUT [--edge N] [--serial N]
   transcode ARCHIVE OUTPUT [--codec runs|dense|auto] [--levels N,N]
   retile ARCHIVE EDGE OUTPUT [--level N] [--codec runs|dense|auto]
+  reanchor ARCHIVE OUTPUT [--level N] [--world BOX | --tiles KEY;KEY | --anchor ID] [--rename OLD=NEW]... [--slot N=MATERIAL]... [--serial N]
   audit ARCHIVE [--level N] [--world BOX] [--index-only] [--budget BYTES]
   prefix SOURCE PARTIAL
   section ARCHIVE AXIS DEPTH LEVEL BOX [--runs] [--tolerant] [--budget BYTES]
@@ -69,6 +70,7 @@ pub fn run(values: impl IntoIterator<Item = String>, out: &mut impl Write) -> Re
         "crop" => parse(values, 4, &[], &["edge", "serial"]),
         "transcode" => parse(values, 2, &[], &["codec", "levels"]),
         "retile" => parse(values, 3, &[], &["codec", "level"]),
+        "reanchor" => parse_repeatable(values, 2, &[], &["level", "world", "tiles", "anchor", "rename", "slot", "serial"], &["rename", "slot"]),
         "audit" => parse(values, 1, &["index-only"], &["level", "world", "budget"]),
         "section" => parse(values, 5, &["runs", "tolerant"], &["budget"]),
         "surfaces" => parse(values, 3, &["exterior", "tolerant"], &["budget"]),
@@ -97,6 +99,7 @@ fn dispatch(command: &str, invocation: Invocation, output: &mut impl Write) -> R
         "crop" => derive::crop(invocation, output)?,
         "transcode" => derive::transcode(invocation, output)?,
         "retile" => derive::retile(invocation, output)?,
+        "reanchor" => derive::reanchor(invocation, output)?,
         "tile" => view::tile(invocation, output)?,
         "sample" => view::sample(invocation, output)?,
         "points" => analysis::points(invocation, output)?,

@@ -5,6 +5,7 @@ use voxeldrift::{Error, Result};
 pub struct Invocation {
     operands: Vec<String>,
     options: BTreeMap<String, Option<String>>,
+    repeated: BTreeMap<String, Vec<String>>,
 }
 
 impl Invocation {
@@ -24,6 +25,10 @@ impl Invocation {
         self.options.get(name).and_then(Option::as_deref)
     }
 
+    pub fn repeated(&self, name: &str) -> &[String] {
+        self.repeated.get(name).map(Vec::as_slice).unwrap_or(&[])
+    }
+
     pub fn parse_option<T: FromStr>(&self, name: &str) -> Result<Option<T>> {
         self.option(name).map(|value| convert(value, name)).transpose()
     }
@@ -38,12 +43,22 @@ fn convert<T: FromStr>(value: &str, label: &str) -> Result<T> {
 }
 
 pub fn parse(
-    mut values: impl Iterator<Item = String>,
+    values: impl Iterator<Item = String>,
     count: usize,
     flags: &[&str],
     options: &[&str],
 ) -> Result<Invocation> {
-    let mut invocation = Invocation { operands: Vec::new(), options: BTreeMap::new() };
+    parse_repeatable(values, count, flags, options, &[])
+}
+
+pub fn parse_repeatable(
+    mut values: impl Iterator<Item = String>,
+    count: usize,
+    flags: &[&str],
+    options: &[&str],
+    repeatable: &[&str],
+) -> Result<Invocation> {
+    let mut invocation = Invocation { operands: Vec::new(), options: BTreeMap::new(), repeated: BTreeMap::new() };
     let mut allow_options = true;
     while let Some(word) = values.next() {
         if word == "--" && allow_options {
@@ -55,7 +70,7 @@ pub fn parse(
             invocation.operands.push(word);
             continue;
         };
-        if invocation.options.contains_key(name) {
+        if invocation.options.contains_key(name) && !repeatable.contains(&name) {
             return Err(Error::contract(format!("duplicate --{name} option")));
         }
         let value = if flags.contains(&name) {
@@ -69,6 +84,11 @@ pub fn parse(
         } else {
             return Err(Error::contract(format!("unsupported --{name} option")));
         };
+        if repeatable.contains(&name) {
+            if let Some(value) = value.as_ref() {
+                invocation.repeated.entry(name.to_owned()).or_default().push(value.clone());
+            }
+        }
         invocation.options.insert(name.to_owned(), value);
     }
     if invocation.operands.len() != count {

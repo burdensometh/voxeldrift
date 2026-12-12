@@ -78,3 +78,16 @@ Sections and line traces report the measured world area or length after clipping
 ```
 
 Retiling keeps sample coordinates and observed states. The operation rejects an output tile containing measured values from more than one anchor. The physical layout report estimates rounded ranges, separating useful bytes from padding and bytes unavailable in a partial copy. Delta with payload verification compares both physical descriptors and decoded observations on the same tile grid. The hierarchy survey inspects several stored parents together and reports how much measured world volume actually supports each group of parent states.
+
+## Reinterpret a branch of the material table
+
+```sh
+"$VD" reanchor work/basin.vxd work/renamed.vxd --tiles 0@1,0,0 --rename calcite=halite
+"$VD" reanchor work/basin.vxd work/branch.vxd --anchor 11 --slot 2=halite --serial 302
+"$VD" anchors work/branch.vxd
+"$VD" provenance work/branch.vxd 0 4,0,0:5,1,1
+```
+
+`reanchor` saves a new archive from a released one and changes the meaning of a material only for the selected tiles. The selection is one of `--world BOX` (with `--level`), `--tiles KEY[;KEY...]` or `--anchor ID` (optionally with `--level`). Selected tiles are moved onto a fresh child anchor whose parent is the anchor they already used, so the edit is recorded as a derived branch rather than an edit to the original. Use `--rename OLD=NEW` to change a material name and `--slot N=MATERIAL` to reinterpret an existing slot; both may repeat.
+
+Only the material symbols actually stored in those tiles are reinterpreted. Unmodified slots keep their inherited names, `empty` and `unknown` keep their meaning, and every unselected tile stays attached to the original anchor, so the same source archive and the unselected tiles of the new archive still read the old definitions. Because each derived anchor names its parent, `lineage` and `provenance` report which original anchor a changed name came from. Conflicting edits (two names for one slot, or a rename that collides with another slot) are rejected before any output is written. The output is staged and published atomically, so a rejected change leaves both the source archive and any existing target archive intact and readable.

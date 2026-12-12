@@ -27,6 +27,8 @@ A survey update file contains one record per line in the form `level x,y,z count
 
 Level zero uses the declared extent. Level `n` uses a step of `2^n` and an extent rounded up independently along each axis. The grid origin is zero. Extents are positive unsigned coordinates, at most 16,777,216 on each axis. Tile edges are powers of two from 2 to 64. The least significant interleaved Morton bits are x, y, z.
 
+A tile may be reinterpreted without editing the anchor it stored. Declare a child anchor whose parent is the original ID, list only the slots that change meaning, and assign the selected tiles to the child. Unchanged slots and the `empty`/`unknown` codes keep their inherited reading, tiles left on the original anchor keep the old meaning, and the child's parent records which old anchor the change derived from. Conflicting edits (two names for one slot, or a name that would duplicate another slot) are invalid because the resolved anchor requires unique slot names.
+
 ## File structure
 
 The v1 stream starts with a fixed 80-byte little-endian header, followed by the complete anchor table, then the fixed-width directory, then complete tile bodies. Every range is half open. Offsets are absolute byte positions from the start of the file. Fixed checksums use FNV-1a-32 for accidental corruption detection.

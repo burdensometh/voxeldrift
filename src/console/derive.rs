@@ -2,8 +2,11 @@ use super::args::Invocation;
 use std::fs::{File, OpenOptions};
 use std::io::{BufReader, BufWriter, Write};
 use voxeldrift::package::{ingest_rows, pack_path, parse_volume_path, write_volume, OnRepeat, PackSummary, Pattern, SampleDesign};
-use voxeldrift::projection::{crop as crop_package, retile as retile_package, transcode as transcode_package, RetileRequest, WindowRequest};
-use voxeldrift::tiles::{Grid, TileCodec};
+use voxeldrift::projection::{
+    crop as crop_package, reanchor as reanchor_package, retile as retile_package, transcode as transcode_package,
+    ReanchorRequest, Rename, RetileRequest, Selection, SlotEdit, WindowRequest,
+};
+use voxeldrift::tiles::{Grid, TileCodec, TileKey};
 use voxeldrift::{Error, Result};
 
 fn print_pack(report: PackSummary, output: &mut impl Write) -> Result<()> {
@@ -122,5 +125,68 @@ pub fn retile(args: Invocation, output: &mut impl Write) -> Result<()> {
     let packed = pack_path(&result.package, args.operand(2))?;
     writeln!(output, "retile source_tiles={} output_tiles={} measured={} anchors={}",
         result.source_tiles, result.package.tiles.len(), result.measured, result.borrowed_anchors)?;
+    print_pack(packed, output)
+}
+
+fn selection(args: &Invocation) -> Result<Selection> {
+    let level = args.parse_option::<u8>("level")?;
+    let world = args.parse_option("world")?;
+    let tiles = args.option("tiles");
+    let anchor = args.parse_option::<u32>("anchor")?;
+    let chosen = [world.is_some(), tiles.is_some(), anchor.is_some()].into_iter().filter(|&item| item).count();
+    if chosen != 1 {
+        return Err(Error::contract("reanchor requires exactly one of --world, --tiles or --anchor"));
+    }
+    if let Some(world) = world {
+        let level = level.ok_or_else(|| Error::contract("reanchor --world requires --level"))?;
+        return Ok(Selection::World { level, world });
+    }
+    if let Some(text) = tiles {
+        let mut keys = Vec::new();
+        for word in text.split(';') {
+            keys.push(word.parse::<TileKey>()?);
+        }
+        if level.is_some() {
+            return Err(Error::contract("reanchor --tiles encodes its own levels; omit --level"));
+        }
+        return Ok(Selection::Tiles(keys));
+    }
+    Ok(Selection::Anchor { id: anchor.expect("anchor selection"), level })
+}
+
+fn split_edit<'a>(text: &'a str, label: &str) -> Result<(&'a str, &'a str)> {
+    text.split_once('=').ok_or_else(|| Error::contract(format!("reanchor --{label} expects LEFT=RIGHT, got {text:?}")))
+}
+
+fn reanchor_request(args: &Invocation) -> Result<ReanchorRequest> {
+    let mut renames = Vec::new();
+    for text in args.repeated("rename") {
+        let (from, to) = split_edit(text, "rename")?;
+        renames.push(Rename { from: from.to_owned(), to: to.to_owned() });
+    }
+    let mut slots = Vec::new();
+    for text in args.repeated("slot") {
+        let (slot, material) = split_edit(text, "slot")?;
+        let slot = slot.parse().map_err(|_| Error::contract(format!("invalid material slot {slot:?}")))?;
+        slots.push(SlotEdit { slot, material: material.to_owned() });
+    }
+    if renames.is_empty() && slots.is_empty() {
+        return Err(Error::contract("reanchor requires at least one --rename or --slot edit"));
+    }
+    Ok(ReanchorRequest { selection: selection(args)?, renames, slots })
+}
+
+pub fn reanchor(args: Invocation, output: &mut impl Write) -> Result<()> {
+    let mut archive = args.archive(0)?;
+    let request = reanchor_request(&args)?;
+    let serial = args.parse_option::<u64>("serial")?.unwrap_or(archive.header.serial);
+    let mut result = reanchor_package(&mut archive, request)?;
+    result.package.serial = serial;
+    let packed = pack_path(&result.package, args.operand(1))?;
+    writeln!(output, "reanchor source_serial={} serial={serial} selected_tiles={} edited_slots={} anchors={}",
+        archive.header.serial, result.selected_tiles, result.edited_slots, result.changes.len())?;
+    for change in &result.changes {
+        writeln!(output, "reanchor-anchor from={} to={} tiles={}", change.from, change.to, change.tiles)?;
+    }
     print_pack(packed, output)
 }

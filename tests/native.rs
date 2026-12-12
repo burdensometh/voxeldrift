@@ -3,9 +3,9 @@ use voxeldrift::audit::{audit, check_prefix, delta, layout, material_trace, Chan
 use voxeldrift::octants::{choose, parent_report, survey, LevelPreference, ParentClass, Verdict};
 use voxeldrift::package::{ingest_rows, pack, parse_volume, write_volume, Archive, OnRepeat, Package};
 use voxeldrift::projection::{
-    compare, crop, read_points, read_window, retile, section, surfaces, trace, Axis, Line,
-    ObservationAddress, PointState, ReadPolicy, Relation, RetileRequest, SectionRequest,
-    SurfacePolicy, WindowRequest,
+    compare, crop, read_points, read_window, reanchor, retile, section, surfaces, trace, AnchorChange,
+    Axis, Line, ObservationAddress, PointState, ReadPolicy, ReanchorRequest, Relation, Rename,
+    RetileRequest, SectionRequest, Selection, SlotEdit, SurfacePolicy, WindowRequest,
 };
 use voxeldrift::tiles::{morton_decode, morton_encode, Cell, Point, TileKey};
 
@@ -221,4 +221,78 @@ fn hierarchy_survey_reads_parent_and_child_evidence_once_per_window() {
     assert_eq!(report.verdicts[&Verdict::Disagrees], 1);
     assert_eq!(report.evidence_volume, 27);
     assert_eq!(file.stats().tiles_verified, 3);
+}
+
+#[test]
+fn reanchor_forks_only_selected_tiles_and_keeps_old_meanings() {
+    let mut source = open(encoded(BASIN));
+    let request = ReanchorRequest {
+        selection: Selection::Tiles(vec!["0@1,0,0".parse().unwrap()]),
+        renames: vec![Rename { from: "calcite".to_owned(), to: "halite".to_owned() }],
+        slots: Vec::new(),
+    };
+    let result = reanchor(&mut source, request).unwrap();
+    assert_eq!(result.selected_tiles, 1);
+    assert_eq!(result.changes, vec![AnchorChange { from: 11, to: 13, tiles: 1 }]);
+    let mut derived = open(bytes(&result.package));
+
+    // The source and the unselected anchor-11 tile keep the old name.
+    assert_eq!(source.locate(0, Point::new(4, 0, 0)).unwrap(), Cell::Solid("calcite".into()));
+    assert_eq!(derived.locate(0, Point::new(4, 0, 0)).unwrap(), Cell::Solid("halite".into()));
+    assert_eq!(derived.locate(0, Point::new(12, 0, 0)).unwrap(), Cell::Solid("calcite".into()));
+    // Unchanged slots and empty cells are preserved verbatim.
+    assert_eq!(derived.locate(0, Point::new(7, 3, 3)).unwrap(), Cell::Solid("shale".into()));
+    assert_eq!(source.locate(0, Point::new(6, 0, 0)).unwrap(), Cell::Empty);
+    assert_eq!(derived.locate(0, Point::new(6, 0, 0)).unwrap(), Cell::Empty);
+    assert_eq!(derived.locate(0, Point::new(5, 3, 3)).unwrap(), Cell::Unknown);
+
+    // The dimensional structure is otherwise identical to the source.
+    let mut left = open(encoded(BASIN));
+    let mut right = open(bytes(&result.package));
+    let report = compare(
+        &mut left,
+        &mut right,
+        WindowRequest::strict(0, "0,0,0:13,7,5".parse().unwrap()),
+        4,
+    ).unwrap();
+    assert_eq!(report.kinds[&Relation::MaterialChange], 8);
+    let unchanged = report.kinds[&Relation::Match] + report.kinds[&Relation::BothUnmeasured];
+    assert_eq!(unchanged, report.samples.count().unwrap() - 8);
+}
+
+#[test]
+fn reanchor_provenance_reaches_the_old_anchor_through_the_chain() {
+    let mut source = open(encoded(BASIN));
+    let request = ReanchorRequest {
+        selection: Selection::Anchor { id: 11, level: None },
+        renames: Vec::new(),
+        slots: vec![SlotEdit { slot: 2, material: "halite".to_owned() }],
+    };
+    let result = reanchor(&mut source, request).unwrap();
+    assert_eq!(result.selected_tiles, 3);
+    let mut derived = open(bytes(&result.package));
+    let trace = material_trace(&mut derived, 0, "4,0,0:5,1,1".parse().unwrap()).unwrap();
+    let definition = trace.definitions.keys().next().unwrap();
+    assert_eq!(definition.material, "halite");
+    assert_eq!(definition.declared_by, 13);
+    assert_eq!(derived.catalog.get(13).unwrap().chain(), &[10, 11, 13]);
+    assert_eq!(derived.catalog.get(11).unwrap().name(2).unwrap(), "calcite");
+}
+
+#[test]
+fn reanchor_rejects_conflicts_before_touching_anything() {
+    let mut source = open(encoded(BASIN));
+    let request = ReanchorRequest {
+        selection: Selection::Tiles(vec!["0@1,0,0".parse().unwrap()]),
+        renames: vec![
+            Rename { from: "calcite".to_owned(), to: "slide".to_owned() },
+            Rename { from: "shale".to_owned(), to: "slate".to_owned() },
+        ],
+        slots: vec![SlotEdit { slot: 2, material: "clay".to_owned() }],
+    };
+    let error = reanchor(&mut source, request).unwrap_err();
+    assert!(error.to_string().contains("conflicting"), "{error}");
+    // The source catalog and tiles are unchanged after the refusal.
+    assert_eq!(source.catalog.get(11).unwrap().name(2).unwrap(), "calcite");
+    assert_eq!(source.locate(0, Point::new(4, 0, 0)).unwrap(), Cell::Solid("calcite".into()));
 }
